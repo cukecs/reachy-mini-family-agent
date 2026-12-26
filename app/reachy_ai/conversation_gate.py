@@ -42,7 +42,7 @@ _WAKE_MODE_RE = re.compile(
 @dataclass(frozen=True)
 class ConversationGateConfig:
     enabled: bool = True
-    mode: str = "wake_word"  # "wake_word" | "family_voice_or_wake" | "open"
+    mode: str = "family_voice_or_wake"  # "wake_word" | "family_voice_or_wake" | "open"
     wake_words: tuple[str, ...] = _DEFAULT_WAKE_WORDS
     active_window_seconds: float = 45.0
 

@@ -48,6 +48,20 @@ class SpeechDoATests(unittest.TestCase):
     def test_single_sample_is_not_enough_to_move_robot(self):
         self.assertIsNone(stable_doa_direction([np.deg2rad(30.0)]))
 
+    def test_single_outlier_does_not_reject_tight_cluster(self):
+        result = stable_doa_direction(
+            [
+                np.deg2rad(33.0),
+                np.deg2rad(33.0),
+                np.deg2rad(33.5),
+                np.deg2rad(33.5),
+                np.deg2rad(34.0),
+                np.deg2rad(89.0),
+            ]
+        )
+        self.assertIsNotNone(result)
+        self.assertAlmostEqual(np.degrees(result), 33.5, places=1)
+
 
 if __name__ == "__main__":
     unittest.main()

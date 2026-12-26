@@ -465,15 +465,22 @@ class NeteaseMusicController:
         return pids
 
     @classmethod
-    def _keep_client_in_background(cls) -> None:
-        """Hide NetEase windows so playback stays tray-only."""
+    def _keep_client_in_background(cls) -> int:
+        """Hide NetEase windows so playback stays tray-only. Returns hidden count."""
         if os.name != "nt":
-            return
+            return 0
         pids = cls._cloudmusic_pids()
         if not pids:
-            return
+            return 0
         user32 = ctypes.windll.user32
+        user32.GetWindowThreadProcessId.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_ulong),
+        ]
+        user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        user32.ShowWindowAsync.argtypes = [ctypes.c_void_p, ctypes.c_int]
         process_id = ctypes.c_ulong()
+        hidden_count = 0
         callback_type = ctypes.WINFUNCTYPE(
             ctypes.c_bool,
             ctypes.c_void_p,
@@ -481,15 +488,44 @@ class NeteaseMusicController:
         )
 
         def callback(hwnd, _lparam):
+            nonlocal hidden_count
             process_id.value = 0
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
             if process_id.value in pids and user32.IsWindowVisible(hwnd):
                 # SW_HIDE removes the main window from the taskbar while the
                 # NetEase tray process keeps running.
                 user32.ShowWindowAsync(hwnd, 0)
+                hidden_count += 1
             return True
 
         user32.EnumWindows(callback_type(callback), 0)
+        return hidden_count
+
+    @classmethod
+    def _suppress_startup_window(cls, duration_seconds: float = 5.0) -> None:
+        """Keep hiding NetEase's CEF window briefly while it finishes booting."""
+        if os.name != "nt":
+            return
+        import threading
+
+        def _watch() -> None:
+            deadline = time.monotonic() + max(0.5, float(duration_seconds))
+            last_hidden_at = 0.0
+            while time.monotonic() < deadline:
+                try:
+                    if cls._keep_client_in_background() > 0:
+                        last_hidden_at = time.monotonic()
+                    elif last_hidden_at and (time.monotonic() - last_hidden_at) >= 1.5:
+                        break
+                except Exception:
+                    break
+                time.sleep(0.15)
+
+        threading.Thread(
+            target=_watch,
+            name="reachy-netease-hide-window",
+            daemon=True,
+        ).start()
 
     @staticmethod
     def _hidden_startupinfo():
@@ -558,13 +594,16 @@ class NeteaseMusicController:
         )
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
+            self._keep_client_in_background()
             if self._cdp_ready():
                 self._keep_client_in_background()
+                self._suppress_startup_window(duration_seconds=5.0)
                 return True
-            time.sleep(0.25)
+            time.sleep(0.15)
         running = self._is_client_running() and self._cdp_ready()
         if running:
             self._keep_client_in_background()
+            self._suppress_startup_window(duration_seconds=5.0)
         return running
 
     @staticmethod

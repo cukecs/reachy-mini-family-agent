@@ -4,6 +4,8 @@
 /build/
 /dist/
 /dist-staging/
+/rust/target/
+/rust/reachy-control/gen/
 /cache/
 /models/
 /runtime/
@@ -35,6 +37,7 @@ __pycache__/
 *.jpg
 *.jpeg
 *.png
+!/rust/reachy-control/icons/*.png
 *.pdf
 *.mid
 *.midi

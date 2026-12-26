@@ -25,6 +25,14 @@ _EXPLICIT_WEB_SEARCH = re.compile(
     r"联网|网上查|上网|search (?:the )?web",
     re.IGNORECASE,
 )
+_META_OR_NEGATED_SEARCH = re.compile(
+    r"(?:没|没有|不要|别|不用|不是|并未|没让|没要|别再|不要再).{0,10}(?:搜索|搜一下|搜搜|查一下|上网|联网|去搜)|"
+    r"(?:以后|每次|之前|刚才|刚刚|反复|总是|老是|为什么|干嘛|怎么).{0,12}(?:搜索|搜到|搜出来|去搜)|"
+    r"(?:搜索|搜到)(?:的|到的|出来)?(?:结果|内容|功能|逻辑|bug|关键字|关键词|触发)|"
+    r"(?:提炼|精华|精简|概括|总结).{0,10}(?:搜索|搜到|结果|内容)|"
+    r"(?:搜索|搜到).{0,14}(?:提炼|精华|精简|概括|总结|简洁)",
+    re.IGNORECASE,
+)
 WEATHER_TRIGGER = re.compile(
     r"天气|气温|温度|下雨|降雨|下雪|台风|weather|forecast|temperature",
     re.IGNORECASE,
@@ -360,7 +368,12 @@ def select_network_tool(text: str) -> tuple[str, dict[str, Any]] | None:
     if SEARCH_TRIGGER.search(text):
         if _LOCAL_QUERY_EXCLUSION.search(text) and not _EXPLICIT_WEB_SEARCH.search(text):
             return None
-        return "search", {"query": _search_query(text), "max_results": 5}
+        if _META_OR_NEGATED_SEARCH.search(text):
+            return None
+        query = _search_query(text)
+        if not query or len(query) < 2:
+            return None
+        return "search", {"query": query, "max_results": 5}
     return None
 
 
@@ -452,22 +465,22 @@ def ground_network_reply(
     if result.tool == "search" and isinstance(payload, dict) and (
         denial or capability_question or not model_reply.strip()
     ):
+        want_url = bool(re.search(r"网址|链接|url|link", user_text, re.IGNORECASE))
         items = payload.get("results") or []
         summaries = []
-        for item in items[:5]:
+        for item in items[:3]:
             title = str(item.get("title") or "").strip()
             snippet = str(item.get("snippet") or "").strip()
             url = str(item.get("url") or "").strip()
             if title:
-                summaries.append(
-                    title + (f"：{snippet[:180]}" if snippet else "") + (f"（{url}）" if url else "")
-                )
+                entry = title + (f"：{snippet[:120]}" if snippet else "")
+                if want_url and url:
+                    entry += f"（{url}）"
+                summaries.append(entry)
         provider = str(payload.get("provider") or "搜索服务")
-        evidence = "\n".join(f"{index + 1}. {value}" for index, value in enumerate(summaries))
+        evidence = "；".join(summaries)
         prefix = "可以联网。" if capability_question else ""
-        return f"{prefix}我刚才已通过{provider}完成实时搜索。" + (
-            f"\n{evidence}" if evidence else ""
-        )
+        return f"{prefix}我刚联网查到的主要结果是：{evidence}" if evidence else f"{prefix}我刚才已通过{provider}完成实时搜索，但没有提取到有效摘要。"
     if result.tool == "time" and not model_reply.strip():
         return "我刚刚联网查询到：" + result.text[:1200]
     if denial:

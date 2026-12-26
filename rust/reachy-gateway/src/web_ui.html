@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Reachy AI 远程开发与调试控制台 (Rust Gateway)</title>
+<style>
+  body{margin:0;background:#0f141c;color:#e6edf5;font-family:system-ui,-apple-system,"Microsoft YaHei UI",sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 18px;background:#161d27;border-bottom:1px solid #283447}
+  header h1{margin:0;font-size:16px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button{background:#233044;color:#e6edf5;border:1px solid #384a66;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:13px}
+  button.primary{background:#2f81f7;border-color:#2f81f7}
+  button.danger{background:#a62b2b;border-color:#a62b2b}
+  input,select,textarea{background:#0d131d;color:#e6edf5;border:1px solid #304057;border-radius:6px;padding:6px 8px;font-size:13px}
+  main{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;padding:12px;max-width:1440px;margin:auto}
+  @media(max-width:960px){main{grid-template-columns:1fr}}
+  .card{background:#161d27;border:1px solid #253042;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .card h2{margin:0;font-size:14px;color:#9eb0c9}
+  #cam{width:100%;max-height:320px;object-fit:contain;background:#090d14;border-radius:6px}
+  pre,.box{background:#0d131d;border:1px solid #222d3f;border-radius:6px;padding:10px;margin:0;overflow:auto;font-family:Consolas,monospace;font-size:12px;line-height:1.45;max-height:300px;white-space:pre-wrap}
+  .msg{margin-bottom:8px}.msg .meta{font-size:11px;color:#8fa1b9}.msg.user .txt{color:#79c0ff}.msg.assistant .txt{color:#7ee787}
+  .row{display:flex;gap:8px;align-items:center}
+  .row input{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Reachy AI 远程开发与调试控制台 (Rust Gateway)</h1>
+  <div class="bar">
+    <input id="token" type="password" placeholder="Bearer Token（本机可留空）" style="width:200px" />
+    <button onclick="sendCmd('wake')">唤醒天线宝宝</button>
+    <button onclick="sendCmd('sleep')">切回待机</button>
+    <button class="danger" onclick="sendCmd('stop_speech')">立即停止说话</button>
+    <button class="primary" onclick="runTests()">运行单元测试</button>
+    <button onclick="loadDiag()">系统诊断</button>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h2>实时画面与远程对话</h2>
+    <img id="cam" alt="Camera offline" />
+    <div id="transcript" class="box" style="height:220px"></div>
+    <div class="row">
+      <input id="prompt" placeholder="输入文本让机器人回答 (ask) 或直接朗读 (say)..." onkeydown="if(event.key==='Enter')sendPrompt('ask')" />
+      <button class="primary" onclick="sendPrompt('ask')">远程提问</button>
+      <button onclick="sendPrompt('say')">仅朗读</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2>IDE 工作区浏览 / 搜索 / 诊断输出</h2>
+    <div class="row">
+      <input id="searchQ" placeholder="搜索代码（例如 speak / rename_user）" onkeydown="if(event.key==='Enter')searchCode()" />
+      <button onclick="searchCode()">搜索代码</button>
+      <button onclick="loadGit()">Git 状态</button>
+    </div>
+    <div class="row">
+      <select id="subdir" onchange="listFiles()"><option value="app">app/</option><option value="rust">rust/</option><option value="scripts">scripts/</option><option value="tests">tests/</option><option value="logs">logs/</option><option value="docs">docs/</option></select>
+      <select id="files" style="flex:1" onchange="readFile()"></select>
+    </div>
+    <pre id="output" style="height:330px">准备就绪。MCP 端点：POST /mcp</pre>
+  </section>
+</main>
+<script>
+const qs = new URLSearchParams(location.search);
+if (qs.get('token')) document.getElementById('token').value = qs.get('token');
+function hdrs(extra={}){
+  const t = document.getElementById('token').value.trim();
+  return t ? {...extra, 'Authorization':'Bearer '+t} : extra;
+}
+async function api(path, opts={}){
+  const r = await fetch(path, {...opts, headers: hdrs(opts.headers||{})});
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+async function refreshLive(){
+  const img = document.getElementById('cam');
+  const t = document.getElementById('token').value.trim();
+  img.src = '/dev/camera.jpg?ts=' + Date.now() + (t ? '&token=' + encodeURIComponent(t) : '');
+  try{
+    const st = await api('/dev/state');
+    const box = document.getElementById('transcript');
+    box.innerHTML = (st.messages||[]).slice(-18).map(m=>`<div class="msg ${m.role}"><div class="meta">${m.role} ${m.route||''} ${m.time||''}</div><div class="txt"></div></div>`).join('');
+    const nodes = box.querySelectorAll('.txt');
+    (st.messages||[]).slice(-18).forEach((m,i)=>{if(nodes[i])nodes[i].textContent=m.text;});
+    box.scrollTop = box.scrollHeight;
+  }catch(e){}
+}
+async function sendCmd(action, text=''){
+  try{
+    const res = await api('/dev/command', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, text})});
+    document.getElementById('output').textContent = JSON.stringify(res, null, 2);
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+async function sendPrompt(mode){
+  const inp = document.getElementById('prompt');
+  const text = inp.value.trim();
+  if(!text) return;
+  inp.value = '';
+  await sendCmd(mode, text);
+  refreshLive();
+}
+async function listFiles(){
+  try{
+    const sub = document.getElementById('subdir').value;
+    const data = await api('/dev/files?subdir=' + encodeURIComponent(sub));
+    const sel = document.getElementById('files');
+    sel.innerHTML = data.files.map(f=>`<option value="${f.path}">${f.path} (${f.bytes}B)</option>`).join('');
+    if(data.files.length) readFile();
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+async function readFile(){
+  const path = document.getElementById('files').value;
+  if(!path) return;
+  try{
+    const data = await api('/dev/file?path=' + encodeURIComponent(path) + '&start_line=1&end_line=220');
+    document.getElementById('output').textContent = data.content;
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+async function searchCode(){
+  const q = document.getElementById('searchQ').value.trim();
+  if(!q) return;
+  try{
+    const data = await api('/dev/search?q=' + encodeURIComponent(q) + '&subdir=.');
+    document.getElementById('output').textContent = (data.matches||[]).map(m=>`${m.path}:${m.line}: ${m.text}`).join('\n') || '无匹配';
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+async function runTests(){
+  document.getElementById('output').textContent = '正在运行单元测试...';
+  try{
+    const data = await api('/dev/tests', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+    document.getElementById('output').textContent = data.output;
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+async function loadDiag(){
+  try{
+    const data = await api('/dev/diagnostics');
+    document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+async function loadGit(){
+  try{
+    const data = await api('/dev/git');
+    document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+  }catch(e){ document.getElementById('output').textContent = e.message; }
+}
+listFiles();
+refreshLive();
+setInterval(refreshLive, 1500);
+</script>
+</body>
+</html>

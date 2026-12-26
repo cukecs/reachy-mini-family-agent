@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Reachy AI 控制台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot" id="liveDot"></span>
+        <h1>Reachy AI 控制台</h1>
+        <span class="badge">Rust + Tauri</span>
+      </div>
+      <div class="status-pills">
+        <span class="pill" id="summaryBadge">等待机器人摄像头</span>
+        <span class="pill accent" id="robotStatus">机器人：检测中</span>
+        <span class="pill accent" id="aiStatus">AI：检测中</span>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <button class="btn accent" id="btnWake">唤醒机器人</button>
+      <button class="btn danger" id="btnShutdown">软关机（缩脖子）</button>
+      <button class="btn" id="btnStartAi">启动 AI 服务</button>
+      <button class="btn" id="btnStopAi">停止 AI 服务</button>
+      <button class="btn" id="btnRestartAgent">重启 Agent</button>
+      <button class="btn danger" id="btnStopSpeech">立即停止说话</button>
+      <span class="toolbar-msg" id="toastMsg"></span>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="live">实时画面与字幕</button>
+      <button class="tab" data-tab="profiles">家庭成员与资料库</button>
+      <button class="tab" data-tab="settings">模型与 API 配置</button>
+      <button class="tab" data-tab="logs">运行日志</button>
+    </nav>
+
+    <main class="content">
+      <!-- TAB 1: LIVE -->
+      <section class="tab-panel active" id="tab-live">
+        <div class="live-grid">
+          <div class="card live-cam-card">
+            <div class="card-title">机器人视野（实时共享）</div>
+            <div class="cam-wrap">
+              <img id="cameraImg" alt="摄像头待连接" />
+              <div class="cam-empty" id="cameraPlaceholder">机器人启动后将在这里显示摄像头画面</div>
+            </div>
+          </div>
+          <div class="card live-chat-card">
+            <div class="card-title">实时语音字幕与远程交互</div>
+            <div class="transcript" id="transcriptBox"></div>
+            <div class="chat-input-row">
+              <input id="remotePrompt" type="text" placeholder="输入文字让机器人回答或直接朗读..." />
+              <button class="btn accent" id="btnRemoteAsk">远程提问</button>
+              <button class="btn" id="btnRemoteSay">仅朗读</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: PROFILES -->
+      <section class="tab-panel" id="tab-profiles">
+        <div class="profiles-grid">
+          <div class="card">
+            <div class="card-title">家庭成员列表</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>姓名</th><th>人脸</th><th>声纹</th><th>记忆</th></tr>
+                </thead>
+                <tbody id="profilesTbody"></tbody>
+              </table>
+            </div>
+            <div class="btn-row">
+              <button class="btn" id="btnRefreshProfiles">刷新列表</button>
+              <button class="btn accent" id="btnCreateProfile">新增成员</button>
+              <button class="btn danger" id="btnDeleteProfile">删除成员</button>
+            </div>
+          </div>
+
+          <div class="profiles-right">
+            <div class="card">
+              <div class="card-title">基本信息与改名</div>
+              <div class="form-row">
+                <label>成员 ID</label>
+                <input id="profId" type="text" readonly />
+              </div>
+              <div class="form-row">
+                <label>显示姓名</label>
+                <input id="profName" type="text" />
+                <button class="btn accent" id="btnRenameProfile">保存改名</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">人脸与声纹特征更新</div>
+              <div class="muted" id="profBioSummary">请选择左侧成员</div>
+              <label class="checkbox-line">
+                <input type="checkbox" id="profReplaceBio" checked />
+                重新采集时覆盖该成员原有特征（推荐）
+              </label>
+              <div class="btn-row">
+                <button class="btn accent" id="btnCapFace">采集并更新人脸</button>
+                <button class="btn accent" id="btnCapVoice">采集并更新声纹</button>
+                <button class="btn" id="btnClearFace">清空人脸</button>
+                <button class="btn" id="btnClearVoice">清空声纹</button>
+              </div>
+              <div class="muted" id="profStatus">就绪</div>
+            </div>
+
+            <div class="card flex-1">
+              <div class="card-title">个人记忆条目（Facts）</div>
+              <div class="table-wrap small">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>键名 (key)</th><th>内容 (value)</th><th>可见性</th></tr>
+                  </thead>
+                  <tbody id="factsTbody"></tbody>
+                </table>
+              </div>
+              <div class="form-grid-3">
+                <input id="factKey" type="text" placeholder="键名 (key)" />
+                <input id="factValue" type="text" placeholder="内容 (value)" />
+                <select id="factVis">
+                  <option value="private">private</option>
+                  <option value="public">public</option>
+                </select>
+              </div>
+              <div class="btn-row">
+                <button class="btn accent" id="btnSaveFact">新增 / 更新记忆</button>
+                <button class="btn danger" id="btnDeleteFact">删除选中记忆</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SETTINGS -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="settings-scroll">
+          <div class="card">
+            <div class="card-title">模型 / API 列表与路由分配</div>
+            <div class="catalog-grid">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>显示名称</th><th>ID</th><th>接口模型名</th><th>API 地址</th><th>Key 环境变量</th></tr>
+                  </thead>
+                  <tbody id="modelsTbody"></tbody>
+                </table>
+              </div>
+              <div class="model-editor">
+                <div class="field"><label>模型 ID</label><input id="mId" placeholder="英文/数字/-/_" /></div>
+                <div class="field"><label>显示名称</label><input id="mName" /></div>
+                <div class="field"><label>API 地址</label><input id="mBaseUrl" /></div>
+                <div class="field"><label>接口模型名</label><input id="mModel" /></div>
+                <div class="field"><label>Key 环境变量</label><input id="mKeyEnv" /></div>
+                <div class="field"><label>API Key（写入用户环境）</label><input id="mKeyVal" type="password" /></div>
+                <div class="form-grid-3">
+                  <div class="field"><label>超时(秒)</label><input id="mTimeout" /></div>
+                  <div class="field"><label>Max Tokens</label><input id="mMaxTokens" /></div>
+                  <div class="field"><label>温度</label><input id="mTemp" /></div>
+                </div>
+                <div class="field"><label>高级参数 (JSON)</label><input id="mExtra" value="{}" /></div>
+                <div class="btn-row">
+                  <button class="btn accent" id="btnUpsertModel">新增 / 更新</button>
+                  <button class="btn" id="btnClearModel">清空表单</button>
+                  <button class="btn danger" id="btnDeleteModel">删除选中</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="route-selectors">
+              <div class="field">
+                <label>默认模型（日常对话）</label>
+                <select id="selDefaultModel"></select>
+              </div>
+              <div class="field">
+                <label>复杂 / 云端模型</label>
+                <select id="selCloudModel"></select>
+              </div>
+              <div class="field">
+                <label>视觉 / 看图模型</label>
+                <select id="selVisionModel"></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">本地 llama.cpp 运行参数</div>
+            <div class="form-grid-4">
+              <div class="field"><label>llama-server 路径</label><input id="rtServerPath" /></div>
+              <div class="field"><label>GGUF 模型路径</label><input id="rtModelPath" /></div>
+              <div class="field"><label>视觉 mmproj 路径</label><input id="rtMmprojPath" /></div>
+              <div class="field"><label>服务别名</label><input id="rtAlias" /></div>
+              <div class="field"><label>监听地址</label><input id="rtHost" /></div>
+              <div class="field"><label>端口</label><input id="rtPort" /></div>
+              <div class="field"><label>上下文长度</label><input id="rtCtx" /></div>
+              <div class="field"><label>GPU 层数</label><input id="rtGpuLayers" /></div>
+              <div class="field"><label>K Cache 类型</label><input id="rtCacheK" /></div>
+              <div class="field"><label>V Cache 类型</label><input id="rtCacheV" /></div>
+              <div class="field"><label>并行槽位</label><input id="rtParallel" /></div>
+              <div class="field"><label>推理预算 tokens</label><input id="rtReasonBudget" /></div>
+              <div class="field"><label>最少图像 tokens</label><input id="rtImgMin" /></div>
+              <div class="field"><label>最多图像 tokens</label><input id="rtImgMax" /></div>
+              <div class="field"><label>Flash Attention</label><select id="rtFlashAttn"><option value="true">true</option><option value="false">false</option></select></div>
+              <div class="field"><label>视觉模块使用 GPU</label><select id="rtMmprojOffload"><option value="true">true</option><option value="false">false</option></select></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">智能路由与 Agent 上下文</div>
+            <div class="form-grid-3">
+              <div class="field"><label>路由置信度阈值</label><input id="cfgConf" /></div>
+              <div class="field"><label>分类超时（秒）</label><input id="cfgClassifyTimeout" /></div>
+              <div class="field"><label>长输入升级字符数</label><input id="cfgLongChars" /></div>
+              <div class="field"><label>默认历史 token 预算</label><input id="cfgHistBudget" /></div>
+              <div class="field"><label>云端历史 token 预算</label><input id="cfgCloudHistBudget" /></div>
+              <div class="field"><label>持久对话消息上限</label><input id="cfgMaxMsgs" /></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">麦克风人声过滤与唤醒门控</div>
+            <div class="form-grid-4">
+              <div class="field"><label>启用过滤</label><select id="sfEnabled"><option value="true">true</option><option value="false">false</option></select></div>
+              <div class="field"><label>人声阈值</label><input id="sfThreshold" /></div>
+              <div class="field"><label>最短累计人声（秒）</label><input id="sfMinSpeech" /></div>
+              <div class="field"><label>最短连续人声（秒）</label><input id="sfMinContig" /></div>
+              <div class="field"><label>最小音量门限 (RMS)</label><input id="sfMinRms" /></div>
+              <div class="field"><label>门控模式</label>
+                <select id="gateMode">
+                  <option value="family_voice_or_wake">family_voice_or_wake（声纹免唤醒+唤醒词）</option>
+                  <option value="wake_word">wake_word（仅唤醒词）</option>
+                  <option value="open">open（自由对话）</option>
+                </select>
+              </div>
+              <div class="field"><label>唤醒词（逗号分隔）</label><input id="gateWords" /></div>
+              <div class="field"><label>连续对话窗口（秒）</label><input id="gateWindow" /></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">联网工具与歌声乐谱</div>
+            <div class="form-grid-3">
+              <div class="field"><label>启用联网工具</label><select id="netEnabled"><option value="true">true</option><option value="false">false</option></select></div>
+              <div class="field"><label>搜索提供方</label><input id="netProvider" /></div>
+              <div class="field"><label>SearXNG 地址</label><input id="netSearx" /></div>
+              <div class="field"><label>启用歌声</label><select id="singEnabled"><option value="true">true</option><option value="false">false</option></select></div>
+              <div class="field"><label>乐谱库目录</label><input id="singScoreRoot" /></div>
+              <div class="field"><label>女声风格</label><input id="singSpeaker" /></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn" id="btnOpenScoreDir">打开乐谱库</button>
+              <button class="btn" id="btnSearchScoreWeb">搜索中国曲谱网</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">开发调试与远程连接（Rust 8078 Web / MCP）</div>
+            <div class="form-grid-4">
+              <div class="field"><label>启用调试接口</label><select id="devEnabled"><option value="true">true</option><option value="false">false</option></select></div>
+              <div class="field"><label>监听地址</label><input id="devHost" /></div>
+              <div class="field"><label>端口</label><input id="devPort" /></div>
+              <div class="field"><label>允许改代码</label><select id="devAllowEdit"><option value="false">false</option><option value="true">true</option></select></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn" id="btnOpenDevWeb">打开 Web 调试台</button>
+              <button class="btn" id="btnCopyDevToken">复制远程访问 Token</button>
+              <span class="muted">IDE MCP 地址：http://&lt;IP&gt;:&lt;端口&gt;/mcp</span>
+            </div>
+          </div>
+
+          <div class="settings-footer">
+            <button class="btn" id="btnReloadSettings">重新载入</button>
+            <button class="btn" id="btnSaveOnly">仅保存</button>
+            <button class="btn accent" id="btnSaveRestart">保存并重启 AI</button>
+            <span class="muted">API Key 自动写入当前 Windows 用户环境；旧配置保存前自动备份。</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: LOGS -->
+      <section class="tab-panel" id="tab-logs">
+        <div class="logs-grid">
+          <div class="card">
+            <div class="card-title">控制台操作日志</div>
+            <pre class="log-box" id="actionLogBox"></pre>
+          </div>
+          <div class="card">
+            <div class="card-header-row">
+              <span class="card-title">后台服务日志实时查看</span>
+              <div class="btn-row">
+                <select id="selLogFile">
+                  <option value="robot-agent.stdout.log">robot-agent.stdout.log</option>
+                  <option value="robot-agent.stderr.log">robot-agent.stderr.log</option>
+                  <option value="router.stdout.log">router.stdout.log</option>
+                  <option value="router.stderr.log">router.stderr.log</option>
+                  <option value="reachy-daemon.stderr.log">reachy-daemon.stderr.log</option>
+                  <option value="llama-server.stderr.log">llama-server.stderr.log</option>
+                </select>
+                <button class="btn" id="btnRefreshLog">刷新日志</button>
+              </div>
+            </div>
+            <pre class="log-box" id="fileLogBox"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for Reachy AI Control window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

@@ -44,12 +44,22 @@ def stable_doa_direction(directions: list[float]) -> float | None:
         return None
     median = float(np.median(values))
     mad = float(np.median(np.abs(values - median)))
-    spread = float(np.max(values) - np.min(values))
-    if (
-        mad > DOA_MAX_MEDIAN_ABSOLUTE_DEVIATION
-        or spread > DOA_MAX_RANGE
-    ):
+    if mad > DOA_MAX_MEDIAN_ABSOLUTE_DEVIATION:
         return None
+    spread = float(np.max(values) - np.min(values))
+    if spread > DOA_MAX_RANGE:
+        # One transient echo/tail outlier (e.g. 5 samples around 33 deg plus
+        # one 89 deg glitch) must not discard an otherwise tight cluster.
+        if values.size < 4:
+            return None
+        inliers = values[np.abs(values - median) <= DOA_MAX_RANGE * 0.6]
+        if (
+            inliers.size < 3
+            or (inliers.size / values.size) < 0.65
+            or float(np.max(inliers) - np.min(inliers)) > DOA_MAX_RANGE
+        ):
+            return None
+        median = float(np.median(inliers))
     return max(0.0, min(float(np.pi), median))
 
 

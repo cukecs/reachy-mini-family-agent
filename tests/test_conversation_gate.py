@@ -66,6 +66,26 @@ class ConversationGateTests(unittest.TestCase):
         after = gate.evaluate("视频里的旁白", now=30.0)
         self.assertFalse(after.accepted)
 
+    def test_family_voice_or_wake_accepts_known_voice_without_wake_word(self) -> None:
+        gate = ConversationGate(
+            ConversationGateConfig(
+                enabled=True,
+                mode="family_voice_or_wake",
+                wake_words=("天线宝宝", "Reachy"),
+                active_window_seconds=45.0,
+            )
+        )
+        # Stranger / TV without wake word is still ignored
+        ignored = gate.evaluate("欢迎来到我的频道", voice_user_id=None, now=10.0)
+        self.assertFalse(ignored.accepted)
+
+        # Enrolled family voice is accepted immediately without wake word
+        accepted = gate.evaluate("你看到了什么？", voice_user_id="owner", now=15.0)
+        self.assertTrue(accepted.accepted)
+        self.assertEqual(accepted.reason, "family_voice")
+        self.assertEqual(accepted.cleaned_text, "你看到了什么？")
+        self.assertTrue(gate.is_awake(20.0))
+
 
 if __name__ == "__main__":
     unittest.main()

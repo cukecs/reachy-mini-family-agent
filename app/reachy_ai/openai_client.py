@@ -18,12 +18,19 @@ class ModelError(RuntimeError):
 class OpenAICompatClient:
     endpoint: ModelEndpoint
 
+    def _auth_headers(self) -> dict[str, str]:
+        key = self.endpoint.api_key
+        if not key:
+            return {}
+        if "aiplatform.googleapis.com" in self.endpoint.base_url.lower() and not key.startswith("ya29."):
+            return {"x-goog-api-key": key}
+        return {"Authorization": f"Bearer {key}"}
+
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None,
                  timeout: float | None = None) -> dict[str, Any]:
         body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = {"Content-Type": "application/json"}
-        if self.endpoint.api_key:
-            headers["Authorization"] = f"Bearer {self.endpoint.api_key}"
+        headers.update(self._auth_headers())
         request = urllib.request.Request(
             f"{self.endpoint.base_url}{path}", data=body, headers=headers, method=method
         )
@@ -75,8 +82,7 @@ class OpenAICompatClient:
             payload.update(extra)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-        if self.endpoint.api_key:
-            headers["Authorization"] = f"Bearer {self.endpoint.api_key}"
+        headers.update(self._auth_headers())
         request = urllib.request.Request(
             f"{self.endpoint.base_url}/chat/completions",
             data=body,

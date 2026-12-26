@@ -57,6 +57,70 @@ class NetworkToolSelectionTests(unittest.TestCase):
         self.assertIn("湖南株洲", reply)
         self.assertIn("25.0℃", reply)
 
+    def test_meta_and_negated_search_complaints_do_not_trigger_web_search(self) -> None:
+        self.assertIsNone(
+            select_network_tool("嗯，我不是讲的这个技术，我是说你记住你以后搜索到的内容，你自己把它精华一下。")
+        )
+        self.assertIsNone(
+            select_network_tool("我是说你以后搜索到的内容，你记得自己精华一下。")
+        )
+        self.assertIsNone(
+            select_network_tool("我又没有要你搜索内容，我是说要你自己提炼精华，你怎么反复的跟我搜索？")
+        )
+        self.assertIsNone(
+            select_network_tool("我刚才也没要你搜索，你为什么自己还要去搜索内容啊？")
+        )
+        selected = select_network_tool("查一下中国东航的当前股价。")
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected[0], "search")
+
+    def test_search_results_are_distilled_by_llm_not_dumped_raw(self) -> None:
+        from unittest.mock import patch
+        from reachy_ai.robot_agent import RobotBrain, _clean_for_speech, _strip_raw_tool_markup
+
+        brain = RobotBrain()
+        fake_result = NetworkToolResult(
+            "search",
+            json.dumps(
+                {
+                    "provider": "DDGS",
+                    "query": "中国东航的当前股价",
+                    "results": [
+                        {
+                            "title": "中国东航 3.31 (0.91%)_新浪财经",
+                            "snippet": "当前股价 3.31 元",
+                            "url": "https://finance.sina.com.cn/example",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            {"query": "中国东航的当前股价", "max_results": 5},
+        )
+        captured_messages: list[list[dict]] = []
+
+        def fake_chat(messages, *, route=None, max_tokens=260, temperature=0.65):
+            captured_messages.append(messages)
+            return "中国东航当前股价约3.31元。", {"route": "local", "model_id": "deepseek"}
+
+        brain._route = lambda _text: {"route": "local", "confidence": 0.96}
+        brain._chat = fake_chat
+        with patch("reachy_ai.robot_agent.maybe_use_network_tool", return_value=fake_result):
+            reply, _ = brain.answer("查一下中国东航的当前股价。")
+        self.assertEqual(reply, "中国东航当前股价约3.31元。")
+        self.assertTrue(captured_messages)
+        self.assertIn("提炼精华", captured_messages[0][0]["content"])
+
+        leaked = (
+            '<｜｜DSML｜｜ calls>\n'
+            '<｜｜DSML｜｜ invoke name="dev_search_code">\n'
+            '<｜｜DSML｜｜ parameter name="query" string="true">maybe_use_network_tool</｜｜DSML｜｜ parameter>\n'
+            '</｜｜DSML｜｜ invoke>\n'
+            '</｜｜DSML｜｜ calls>'
+        )
+        self.assertEqual(_strip_raw_tool_markup(leaked), "")
+        self.assertEqual(_clean_for_speech("好的。" + leaked), "好的。")
+
 
 if __name__ == "__main__":
     unittest.main()
